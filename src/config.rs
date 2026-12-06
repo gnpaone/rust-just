@@ -116,8 +116,6 @@ impl Config {
   }
 
   fn search_config(arguments: &Arguments, positional: &Positional) -> ConfigResult<SearchConfig> {
-    const STANDARD_INPUT_ARGUMENT: &str = "-";
-
     let justfile = arguments.justfile.clone();
 
     let working_directory = arguments.working_directory.clone();
@@ -133,7 +131,7 @@ impl Config {
       match (justfile, working_directory) {
         (None, None) => Ok(SearchConfig::FromInvocationDirectory),
         (Some(justfile), working_directory) => {
-          if justfile == Utf8Path::new(STANDARD_INPUT_ARGUMENT) {
+          if justfile == Utf8Path::new("-") {
             Ok(SearchConfig::FromStandardInput { working_directory })
           } else if let Some(working_directory) = working_directory {
             Ok(SearchConfig::WithJustfileAndWorkingDirectory {
@@ -195,7 +193,7 @@ impl Config {
         Self::parse_modulepath(&positional.arguments)?
       } else {
         return Err(ConfigError::SubcommandArguments {
-          subcommand: "EVALUATE",
+          subcommand: "evaluate",
           arguments: positional.arguments.iter().skip(1).cloned().collect(),
         });
       };
@@ -206,6 +204,10 @@ impl Config {
       })
     } else if arguments.subcommand.fmt {
       Ok(Subcommand::Format)
+    } else if let Some(files) = &arguments.subcommand.fmt_files {
+      Ok(Subcommand::FormatFiles {
+        files: files.clone(),
+      })
     } else if arguments.subcommand.groups {
       Ok(Subcommand::Groups)
     } else if arguments.subcommand.init {
@@ -284,28 +286,30 @@ impl Config {
 
     let subcommand = Self::subcommand(&arguments, &positional)?;
 
-    if !subcommand.takes_arguments() {
-      match (!overrides.is_empty(), !positional.arguments.is_empty()) {
-        (false, false) => {}
-        (true, false) => {
-          return Err(ConfigError::SubcommandOverrides {
-            subcommand: subcommand.name(),
-            overrides: format_overrides(),
-          });
-        }
-        (false, true) => {
-          return Err(ConfigError::SubcommandArguments {
-            arguments: positional.arguments,
-            subcommand: subcommand.name(),
-          });
-        }
-        (true, true) => {
-          return Err(ConfigError::SubcommandOverridesAndArguments {
-            arguments: positional.arguments,
-            subcommand: subcommand.name(),
-            overrides: format_overrides(),
-          });
-        }
+    let unexpected_overrides = !subcommand.takes_overrides() && !overrides.is_empty();
+
+    let unexpected_arguments = !subcommand.takes_arguments() && !positional.arguments.is_empty();
+
+    match (unexpected_overrides, unexpected_arguments) {
+      (false, false) => {}
+      (true, false) => {
+        return Err(ConfigError::SubcommandOverrides {
+          subcommand: subcommand.name(),
+          overrides: format_overrides(),
+        });
+      }
+      (false, true) => {
+        return Err(ConfigError::SubcommandArguments {
+          arguments: positional.arguments,
+          subcommand: subcommand.name(),
+        });
+      }
+      (true, true) => {
+        return Err(ConfigError::SubcommandOverridesAndArguments {
+          arguments: positional.arguments,
+          subcommand: subcommand.name(),
+          overrides: format_overrides(),
+        });
       }
     }
 
@@ -1236,11 +1240,6 @@ mod tests {
   error! {
     name: changelog_arguments,
     args: ["--changelog", "bar"],
-    error: ConfigError::SubcommandArguments { subcommand, arguments },
-    check: {
-      assert_eq!(subcommand, "CHANGELOG");
-      assert_eq!(arguments, &["bar"]);
-    },
   }
 
   error! {
@@ -1248,7 +1247,7 @@ mod tests {
     args: ["--dump", "bar"],
     error: ConfigError::SubcommandArguments { subcommand, arguments },
     check: {
-      assert_eq!(subcommand, "DUMP");
+      assert_eq!(subcommand, "dump");
       assert_eq!(arguments, &["bar"]);
     },
   }
@@ -1258,7 +1257,7 @@ mod tests {
     args: ["--edit", "bar"],
     error: ConfigError::SubcommandArguments { subcommand, arguments },
     check: {
-      assert_eq!(subcommand, "EDIT");
+      assert_eq!(subcommand, "edit");
       assert_eq!(arguments, &["bar"]);
     },
   }
@@ -1268,7 +1267,7 @@ mod tests {
     args: ["--fmt", "bar"],
     error: ConfigError::SubcommandArguments { subcommand, arguments },
     check: {
-      assert_eq!(subcommand, "FORMAT");
+      assert_eq!(subcommand, "format");
       assert_eq!(arguments, &["bar"]);
     },
   }
@@ -1278,8 +1277,49 @@ mod tests {
     args: ["--format", "bar"],
     error: ConfigError::SubcommandArguments { subcommand, arguments },
     check: {
-      assert_eq!(subcommand, "FORMAT");
+      assert_eq!(subcommand, "format");
       assert_eq!(arguments, &["bar"]);
+    },
+  }
+
+  error! {
+    name: fmt_files_conflicts_with_arguments,
+    args: ["--fmt-files", "foo", "--check", "bar"],
+  }
+
+  error! {
+    name: fmt_files_overrides,
+    args: ["--set", "foo", "bar", "--fmt-files", "baz"],
+    error: ConfigError::SubcommandOverrides { subcommand, overrides },
+    check: {
+      assert_eq!(subcommand, "format-files");
+      assert_eq!(overrides, vec!["foo=bar"]);
+    },
+  }
+
+  test! {
+    name: fmt_files,
+    args: ["--fmt-files", "foo", "bar"],
+    subcommand: Subcommand::FormatFiles {
+      files: vec!["foo".into(), "bar".into()],
+    },
+  }
+
+  test! {
+    name: fmt_files_alias,
+    args: ["--format-files", "foo"],
+    subcommand: Subcommand::FormatFiles {
+      files: vec!["foo".into()],
+    },
+  }
+
+  error! {
+    name: fmt_overrides,
+    args: ["--set", "foo", "bar", "--fmt"],
+    error: ConfigError::SubcommandOverrides { subcommand, overrides },
+    check: {
+      assert_eq!(subcommand, "format");
+      assert_eq!(overrides, vec!["foo=bar"]);
     },
   }
 
@@ -1288,7 +1328,7 @@ mod tests {
     args: ["--init", "bar"],
     error: ConfigError::SubcommandArguments { subcommand, arguments },
     check: {
-      assert_eq!(subcommand, "INIT");
+      assert_eq!(subcommand, "init");
       assert_eq!(arguments, &["bar"]);
     },
   }
@@ -1298,7 +1338,7 @@ mod tests {
     args: ["--initialize", "bar"],
     error: ConfigError::SubcommandArguments { subcommand, arguments },
     check: {
-      assert_eq!(subcommand, "INIT");
+      assert_eq!(subcommand, "init");
       assert_eq!(arguments, &["bar"]);
     },
   }
@@ -1308,7 +1348,7 @@ mod tests {
     args: ["--summary", "bar"],
     error: ConfigError::SubcommandArguments { subcommand, arguments },
     check: {
-      assert_eq!(subcommand, "SUMMARY");
+      assert_eq!(subcommand, "summary");
       assert_eq!(arguments, &["bar"]);
     },
   }
@@ -1318,7 +1358,7 @@ mod tests {
     args: ["--summary", "bar=baz", "bar"],
     error: ConfigError::SubcommandOverridesAndArguments { subcommand, arguments, overrides },
     check: {
-      assert_eq!(subcommand, "SUMMARY");
+      assert_eq!(subcommand, "summary");
       assert_eq!(overrides, vec!["bar=baz"]);
       assert_eq!(arguments, &["bar"]);
     },
@@ -1329,7 +1369,72 @@ mod tests {
     args: ["--summary", "bar=baz"],
     error: ConfigError::SubcommandOverrides { subcommand, overrides },
     check: {
-      assert_eq!(subcommand, "SUMMARY");
+      assert_eq!(subcommand, "summary");
+      assert_eq!(overrides, vec!["bar=baz"]);
+    },
+  }
+
+  error! {
+    name: choose_arguments,
+    args: ["--choose", "bar"],
+    error: ConfigError::SubcommandArguments { subcommand, arguments },
+    check: {
+      assert_eq!(subcommand, "choose");
+      assert_eq!(arguments, &["bar"]);
+    },
+  }
+
+  error! {
+    name: clean_overrides,
+    args: ["--clean", "bar=baz"],
+    error: ConfigError::SubcommandOverrides { subcommand, overrides },
+    check: {
+      assert_eq!(subcommand, "clean");
+      assert_eq!(overrides, vec!["bar=baz"]);
+    },
+  }
+
+  error! {
+    name: list_overrides,
+    args: ["--list", "bar=baz"],
+    error: ConfigError::SubcommandOverrides { subcommand, overrides },
+    check: {
+      assert_eq!(subcommand, "list");
+      assert_eq!(overrides, vec!["bar=baz"]);
+    },
+  }
+
+  error! {
+    name: request_arguments,
+    args: ["--request", r#"{"environment-variable":"foo"}"#, "bar"],
+  }
+
+  error! {
+    name: request_overrides,
+    args: ["--set", "bar", "baz", "--request", r#"{"environment-variable":"foo"}"#],
+    error: ConfigError::SubcommandOverrides { subcommand, overrides },
+    check: {
+      assert_eq!(subcommand, "request");
+      assert_eq!(overrides, vec!["bar=baz"]);
+    },
+  }
+
+  error! {
+    name: show_overrides,
+    args: ["--show", "bar=baz", "foo"],
+    error: ConfigError::SubcommandOverrides { subcommand, overrides },
+    check: {
+      assert_eq!(subcommand, "show");
+      assert_eq!(overrides, vec!["bar=baz"]);
+    },
+  }
+
+  error! {
+    name: usage_overrides,
+    args: ["--usage", "bar=baz"],
+    error: ConfigError::SubcommandOverrides { subcommand, overrides },
+    check: {
+      assert_eq!(subcommand, "usage");
       assert_eq!(overrides, vec!["bar=baz"]);
     },
   }
