@@ -41,6 +41,7 @@ jobs:
           - runner: ubuntu-latest
             target: armv7
             manylinux: manylinux_2_31
+            rustflags: "-C link-arg=-fuse-ld=bfd"
           - runner: ubuntu-latest
             target: s390x
             manylinux: manylinux_2_28
@@ -62,6 +63,8 @@ jobs:
           rm -f LICENSE
       - name: Build wheels
         uses: PyO3/maturin-action@v1
+        env:
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS: ${{ matrix.rustflags }}
         with:
           working-directory: pypi
           target: ${{ matrix.target }}
