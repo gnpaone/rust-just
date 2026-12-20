@@ -1,4 +1,16 @@
-use super::*;
+use {
+  super::*, assignment::Assignment, fragment::Fragment, parse_error_kind::ParseErrorKind,
+  parser::Parser, value::Value,
+};
+
+pub(crate) use parse_error::ParseError;
+
+mod assignment;
+mod fragment;
+mod parse_error;
+mod parse_error_kind;
+mod parser;
+mod value;
 
 pub(crate) fn load(
   config: &Config,
@@ -115,14 +127,19 @@ fn load_from_command(
     })
     .stdout(Stdio::piped());
 
-  let output = cmd
+  let text = cmd
     .output_guard_stdout()
     .map_err(|output_error| Error::DotenvCommand {
       command: command.into(),
       output_error,
     })?;
 
-  read(working_directory, output.as_bytes(), settings)
+  let assignments = Parser::parse(&text).map_err(|source| Error::DotenvParseCommand {
+    command: command.into(),
+    source,
+  })?;
+
+  evaluate(&assignments, settings.dotenv_override)
 }
 
 fn load_from_file(
@@ -133,30 +150,45 @@ fn load_from_file(
     return Ok(None);
   }
 
-  let Some(file) = filesystem::open_opt(path)? else {
+  let Some(text) = filesystem::read_to_string_opt(path)? else {
     return Ok(None);
   };
 
-  Ok(Some(read(path, file, settings)?))
+  Ok(Some(parse(path, settings, &text)?))
 }
 
-pub(crate) fn read(
+pub(crate) fn parse(
   path: &Utf8Path,
-  reader: impl io::Read,
   settings: &Settings,
+  text: &str,
 ) -> RunResult<BTreeMap<String, String>> {
-  let mut dotenv = BTreeMap::new();
+  let assignments = Parser::parse(text).map_err(|source| Error::DotenvParseFile {
+    source,
+    path: path.into(),
+  })?;
 
-  for result in dotenvy::from_read_iter(reader) {
-    let (key, value) = result.map_err(|dotenv_error| Error::Dotenv {
-      dotenv_error,
-      path: path.into(),
-    })?;
+  evaluate(&assignments, settings.dotenv_override)
+}
 
-    if settings.dotenv_override || env::var_os(&key).is_none() {
-      dotenv.insert(key, value);
+fn evaluate(
+  assignments: &[Assignment],
+  dotenv_override: bool,
+) -> RunResult<BTreeMap<String, String>> {
+  let mut values = BTreeMap::<String, String>::new();
+
+  for assignment in assignments {
+    if !dotenv_override && env::var_os(assignment.key).is_some() {
+      continue;
     }
+
+    let mut value = String::new();
+
+    assignment
+      .value
+      .evaluate(&values, dotenv_override, &mut value)?;
+
+    values.insert(assignment.key.into(), value);
   }
 
-  Ok(dotenv)
+  Ok(values)
 }

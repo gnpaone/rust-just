@@ -1177,7 +1177,7 @@ bar=goodbye
 ```
 
 If `--help` or `-h` is passed to a recipe that does not define that option, the
-recipe's help string is printed and execution stops<sup>master</sup>.
+recipe's help string is printed and execution stops<sup>1.60.0</sup>.
 
 ### Avoiding Argument Splitting
 
@@ -3346,7 +3346,7 @@ variables from earlier commands.
 
 For example, if your `.env` file contains:
 
-```console
+```dotenv
 # a comment, will be ignored
 DATABASE_ADDRESS=localhost:6379
 SERVER_PORT=1337
@@ -3378,10 +3378,10 @@ variables defined in parent module environment files.
 
 #### Attribute
 
-The `[dotenv]`<sup>master</sup> recipe attribute can be used to load environment
+The `[dotenv]`<sup>1.60.0</sup> recipe attribute can be used to load environment
 variables for a single recipe.
 
-The `path`<sup>master</sup> key accepts an expression that evaluates to a path
+The `path`<sup>1.60.0</sup> key accepts an expression that evaluates to a path
 to a dotenv file:
 
 ```just
@@ -3393,6 +3393,51 @@ foo:
 The path may be absolute or relative, in which case it is evaluated relative to
 the module's working directory. It is an error if the dotenv file does not
 exist.
+
+#### Syntax
+
+Environment files are parsed and evaluated using a custom recursive descent
+parser and evaluator. Prior to `just` 1.60.0, environment files were parsed and
+evaluated by [dotenvy](https://github.com/allan2/dotenvy). The recursive descent
+parser is in some cases stricter, so environment files which were accepted may
+now be rejected.
+
+```dotenv
+# assign `value` to `FOO`
+FOO=value
+
+# values may be empty
+EMPTY=
+
+# `export` is accepted and ignored for shell compatibility
+export EXPORT=value
+
+# values may be followed by a comment
+INLINE=value # comment
+
+# `$NAME` evaluates to the value of `NAME`, which may be defined in the
+# environment or earlier in the file
+SUB=$FOO
+
+# `${NAME}` may be used instead of `$NAME`
+BRACE=${FOO}_suffix
+
+# special characters are ignored in single-quoted values
+SINGLE='two words # $FOOBAR \n'
+
+# special characters may be used in double-quoted values
+DOUBLE="${FOO} and \$"
+
+# escape sequences may be used in unquoted and double-quoted values
+ESCAPE=\'\"\$\ \\
+
+# quoted values may span multiple lines
+MULTILINE='hello
+my friend'
+
+# `${NAME:-FOO}` evaluates to `FOO` if `$NAME` is empty or undefined
+DEFAULT=${UNDEFINED:-default}
+```
 
 ### Export
 
@@ -3674,6 +3719,36 @@ bar: baz
 # baz
 baz:
 ```
+
+#### Glob Imports
+
+The `glob` keyword<sup>1.60.0</sup>, which is currently unstable, may be used to
+import one or more files:
+
+```just
+set unstable
+
+import glob 'foo/*.just'
+```
+
+Or with `?` to import zero or more files:
+
+```just
+set unstable
+
+import? glob 'plugins/*.just'
+```
+
+Glob patterns are relative to the directory of the importing file.
+
+`*` matches zero or more characters, aside from `/`. A component that begins
+with `*` does not match path components starting with `.`. To match files
+starting with `.`, use `.*`. A leading `~/` is expanded.
+
+Within glob patterns, the only allowed component separator is `/`, and the
+characters `?`, `[`, `]`, `{`, `}`, and `\`, as well as `**`, are reserved.
+
+Glob patterns do not match non-Unicode paths.
 
 ### Modules
 
@@ -4612,13 +4687,13 @@ $ just --dump > formatted-justfile
 The `--dump` command can be used with `--dump-format json` to print a JSON
 representation of a `justfile`.
 
-Comments inside delimiters, such as `[]` and `()` are ignored.<sup>master</sup>
+Comments inside delimiters, such as `[]` and `()` are ignored.<sup>1.60.0</sup>
 However, they are not preserved by the formatter. To prevent comments from being
 silently dropped, the formatter will return an error if the justfile has
 comments which it cannot preserve.
 
 Files other than the current justfile can be formatted by passing them as
-arguments to `--fmt-files`<sup>master</sup>:
+arguments to `--fmt-files`<sup>1.60.0</sup>:
 
 ```console
 $ just --fmt-files foo bar
@@ -4857,7 +4932,7 @@ change their behavior.
 | `[continue(SIGNALS)]`<sup>1.54.0</sup> | recipe | Continue execution normally if a command is interrupted by any of `SIGNALS` and exits successfully. Defaults to `SIGINT`. |
 | `[default]`<sup>1.43.0</sup> | recipe | Use recipe as module's default recipe. |
 | `[doc(DOC)]`<sup>1.27.0</sup> | module, recipe | Set recipe or module's [documentation comment](#documentation-comments) to `DOC`. May be a const expression<sup>1.56.0</sup>. |
-| `[dotenv(path=PATH)]`<sup>master</sup> | recipe | Load environment variables from the dotenv file at `PATH`. |
+| `[dotenv(path=PATH)]`<sup>1.60.0</sup> | recipe | Load environment variables from the dotenv file at `PATH`. |
 | `[dragonfly]`<sup>1.47.0</sup> | any<sup>1.56.0</sup> | Enable item on DragonFly BSD. |
 | `[env(NAME, VALUE)]` <sup>1.47.0</sup> | recipe | Set environment variable `NAME` to `VALUE` for recipe. `NAME` and `VALUE` may be expressions<sup>1.51.0</sup>. |
 | `[extension(EXT)]`<sup>1.32.0</sup> | recipe | Set shebang recipe script's file extension to `EXT`. `EXT` should include a period if one is desired. |
@@ -4938,7 +5013,7 @@ foo:
 | `dotenv-override` | boolean | `false` | Override existing environment variables with values from the `.env` file. |
 | `dotenv-path` | string | - | Load a `.env` file from a custom path and error if not present. Overrides `dotenv-filename`. |
 | `dotenv-required` | boolean | `false` | Error if a `.env` file isn't found. |
-| `dry-run`<sup>master</sup> | string | `"all"` | What to skip when invoked with `--dry-run`. `"all"` skips recipe bodies, backticks, `shell()`, and `dotenv-command`. `"recipes"` only skips recipe bodies. |
+| `dry-run`<sup>1.60.0</sup> | string | `"all"` | What to skip when invoked with `--dry-run`. `"all"` skips recipe bodies, backticks, `shell()`, and `dotenv-command`. `"recipes"` only skips recipe bodies. |
 | `export` | boolean | `false` | Export all variables as environment variables. |
 | `fallback` | boolean | `false` | Search for `justfile` in parent directory if the first recipe on the command line is not found. |
 | `guards`<sup>1.47.0</sup> | boolean | `false` | Enable the `?` guard sigil on recipe lines. See [sigils](#sigils). |

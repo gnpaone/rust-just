@@ -113,14 +113,18 @@ pub(crate) enum Error {
     recipe: String,
     min_arguments: usize,
   },
-  Dotenv {
-    dotenv_error: dotenvy::Error,
-    path: Utf8PathBuf,
-  },
   DotenvArgumentsRequireLists,
   DotenvCommand {
     command: String,
     output_error: OutputError,
+  },
+  DotenvParseCommand {
+    command: String,
+    source: dotenv::ParseError,
+  },
+  DotenvParseFile {
+    path: Utf8PathBuf,
+    source: dotenv::ParseError,
   },
   DotenvRequired,
   DumpJson {
@@ -183,6 +187,10 @@ pub(crate) enum Error {
   },
   GetConfirmation {
     io_error: io::Error,
+  },
+  GlobImportNotFile {
+    path: Utf8PathBuf,
+    pattern: Token,
   },
   GuardCode {
     recipe: String,
@@ -409,6 +417,7 @@ impl Error {
       Self::Compile { compile_error } => Some(compile_error.context()),
       Self::Const { const_error } => Some(const_error.context()),
       Self::FunctionCall { function, .. } => Some(&function.token),
+      Self::GlobImportNotFile { pattern, .. } => Some(pattern),
       Self::ListInStringContext { context, .. } => Some(context.token()),
       Self::ListOperation { token, .. } => Some(token),
       Self::MissingImportFile { path } => Some(path),
@@ -756,12 +765,6 @@ impl ColorDisplay for Error {
           Count::numbered("argument", min_arguments),
         )?;
       }
-      Dotenv { dotenv_error, path } => {
-        write!(
-          f,
-          "failed to load environment file from `{path}`: {dotenv_error}",
-        )?;
-      }
       DotenvArgumentsRequireLists => {
         write!(
           f,
@@ -773,6 +776,16 @@ impl ColorDisplay for Error {
         output_error,
       } => {
         write!(f, "dotenv command `{command}` failed: {output_error}")?;
+      }
+      DotenvParseCommand { command, source } => {
+        write!(
+          f,
+          "failed to parse output of dotenv command `{command}`: {}",
+          source.kind,
+        )?;
+      }
+      DotenvParseFile { source, path } => {
+        write!(f, "failed to parse dotenv file `{path}`: {}", source.kind)?;
       }
       DotenvRequired => {
         write!(f, "dotenv file not found")?;
@@ -854,6 +867,9 @@ impl ColorDisplay for Error {
       }
       GetConfirmation { io_error } => {
         write!(f, "failed to read confirmation from stdin: {io_error}")?;
+      }
+      GlobImportNotFile { path, .. } => {
+        write!(f, "glob import matched non-file `{path}`")?;
       }
       GuardCode {
         recipe,
@@ -1180,6 +1196,11 @@ impl ColorDisplay for Error {
     if let Some(token) = self.context() {
       writeln!(f)?;
       token.fmt_context(f, color.error())?;
+    }
+
+    if let DotenvParseCommand { source, .. } | DotenvParseFile { source, .. } = self {
+      writeln!(f)?;
+      source.fmt_context(f, color.error())?;
     }
 
     if let Some(source) = self.source() {
