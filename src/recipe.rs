@@ -10,7 +10,7 @@ pub(crate) struct Recipe<D = Dependency> {
   #[serde(skip)]
   pub(crate) file_depth: u32,
   #[serde(skip)]
-  pub(crate) import_offsets: Vec<usize>,
+  pub(crate) import_offsets: Vec<ImportOffset>,
   #[serde(skip)]
   pub(crate) module_path: Option<Modulepath>,
   pub(crate) name: Name,
@@ -237,7 +237,9 @@ impl Recipe {
       self.attributes.name(attribute),
     )?);
 
-    let values = dotenv::read(&path, filesystem::open(&path)?, &context.module.settings)?;
+    let text = filesystem::read_to_string(&path)?;
+
+    let values = dotenv::parse(&path, &context.module.settings, &text)?;
 
     let mut dotenv = context.dotenv.clone();
 
