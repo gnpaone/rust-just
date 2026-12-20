@@ -107,7 +107,7 @@ jobs:
 
   publish-base:
     name: Publish base package
-    needs: [find-latest-tag]
+    needs: [find-latest-tag, publish-binaries]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
