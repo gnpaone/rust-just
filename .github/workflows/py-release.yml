@@ -34,14 +34,14 @@ jobs:
             manylinux: manylinux_2_28
           - runner: ubuntu-latest
             target: x86
-            manylinux: manylinux_2_28
+            manylinux: manylinux_2_34
           - runner: ubuntu-latest
             target: aarch64
             manylinux: manylinux_2_28
           - runner: ubuntu-latest
             target: armv7
             manylinux: manylinux_2_31
-            rustflags: "-C link-arg=-fuse-ld=bfd"
+            linker: arm-linux-gnueabihf-gcc
           - runner: ubuntu-latest
             target: s390x
             manylinux: manylinux_2_28
@@ -64,7 +64,7 @@ jobs:
       - name: Build wheels
         uses: PyO3/maturin-action@v1
         env:
-          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS: ${{ matrix.rustflags }}
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: ${{ matrix.linker }}
         with:
           working-directory: pypi
           target: ${{ matrix.target }}
