@@ -34,14 +34,14 @@ jobs:
             manylinux: manylinux_2_28
           - runner: ubuntu-latest
             target: x86
-            manylinux: manylinux_2_34
+            manylinux: manylinux_2_28
+            docker-options: "--security-opt seccomp=unconfined"
           - runner: ubuntu-latest
             target: aarch64
             manylinux: manylinux_2_28
           - runner: ubuntu-latest
             target: armv7
-            manylinux: manylinux_2_31
-            linker: arm-linux-gnueabihf-gcc
+            manylinux: auto
           - runner: ubuntu-latest
             target: s390x
             manylinux: manylinux_2_28
@@ -63,14 +63,13 @@ jobs:
           rm -f LICENSE
       - name: Build wheels
         uses: PyO3/maturin-action@v1
-        env:
-          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: ${{ matrix.linker }}
         with:
           working-directory: pypi
           target: ${{ matrix.target }}
           args: --release --out dist
           sccache: 'true'
           manylinux: ${{ matrix.manylinux }}
+          docker-options: ${{ matrix.docker-options }}
       - name: Upload wheels
         uses: actions/upload-artifact@v7
         with:
