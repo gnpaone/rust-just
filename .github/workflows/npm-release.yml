@@ -35,34 +35,34 @@ jobs:
       matrix:
         include:
           - NAME: linux-x64-musl
-            OS: ubuntu-22.04
+            OS: ubuntu-24.04
             TARGET: x86_64-unknown-linux-musl
           - NAME: linux-arm64-musl
-            OS: ubuntu-22.04
+            OS: ubuntu-24.04
             TARGET: aarch64-unknown-linux-musl
           - NAME: linux-arm-musleabihf
-            OS: ubuntu-22.04
+            OS: ubuntu-24.04
             TARGET: arm-unknown-linux-musleabihf
           - NAME: linux-armv7-musleabihf
-            OS: ubuntu-22.04
+            OS: ubuntu-24.04
             TARGET: armv7-unknown-linux-musleabihf
           - NAME: linux-loong64-musl
-            OS: ubuntu-22.04
+            OS: ubuntu-24.04
             TARGET: loongarch64-unknown-linux-musl
           - NAME: linux-riscv64-musl
-            OS: ubuntu-22.04
+            OS: ubuntu-24.04
             TARGET: riscv64gc-unknown-linux-musl
           - NAME: win32-x64-msvc
-            OS: windows-2022
+            OS: windows-latest
             TARGET: x86_64-pc-windows-msvc
           - NAME: win32-arm64-msvc
-            OS: windows-2022
+            OS: windows-11-arm
             TARGET: aarch64-pc-windows-msvc
           - NAME: darwin-x64
-            OS: macos-14
+            OS: macos-26-intel
             TARGET: x86_64-apple-darwin
           - NAME: darwin-arm64
-            OS: macos-14
+            OS: macos-26
             TARGET: aarch64-apple-darwin
     steps:
       - name: Checkout repository
@@ -90,14 +90,14 @@ jobs:
           node_arch=$(echo "${{ matrix.NAME }}" | cut -d '-' -f2)
           export node_arch
           export version="${{ needs.find-latest-tag.outputs.tag }}"
-          if [ "${{ matrix.OS }}" = "windows-2022" ]; then
+          if [[ "${{ matrix.OS }}" == windows-* ]]; then
             export node_pkg="rust-${bin}-windows-${node_arch}"
           else
             export node_pkg="rust-${bin}-${node_os}-${node_arch}"
           fi
           mkdir -p "${node_pkg}/bin"
           envsubst < package.json.tmpl > "${node_pkg}/package.json"
-          if [ "${{ matrix.OS }}" = "windows-2022" ]; then
+          if [[ "${{ matrix.OS }}" == windows-* ]]; then
             bin="${bin}.exe"
           fi
           cp "../target/${{ matrix.TARGET }}/release/${bin}" "${node_pkg}/bin"
