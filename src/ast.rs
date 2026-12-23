@@ -8,13 +8,23 @@ pub(crate) struct Ast {
   pub(crate) dropped_comment: Option<Token>,
   pub(crate) items: Vec<Item>,
   pub(crate) list_features: Vec<(ListFeature, Token)>,
-  pub(crate) module_path: Modulepath,
+  pub(crate) origin: Origin,
   pub(crate) unstable_features: BTreeSet<UnstableFeature>,
   pub(crate) warnings: Vec<Warning>,
-  pub(crate) working_directory: Utf8PathBuf,
 }
 
 impl Ast {
+  pub(crate) fn new(dropped_comment: Option<Token>, origin: Origin) -> Self {
+    Self {
+      dropped_comment,
+      items: Vec::new(),
+      list_features: Vec::new(),
+      origin,
+      unstable_features: BTreeSet::new(),
+      warnings: Vec::new(),
+    }
+  }
+
   pub(crate) fn indentation(&self) -> Option<Indentation> {
     self.items.iter().find_map(|item| {
       if let Item::Setting(set) = item
@@ -27,10 +37,8 @@ impl Ast {
       }
     })
   }
-}
 
-impl ColorDisplay for Ast {
-  fn fmt(&self, f: &mut Formatter, color: Color) -> fmt::Result {
+  pub(crate) fn fmt_items(&self, f: &mut Formatter, color: Color) -> fmt::Result {
     let mut newlines = 0;
     for (i, item) in self.items.iter().enumerate() {
       if matches!(item, Item::Newline) {
@@ -53,10 +61,20 @@ impl ColorDisplay for Ast {
         && !matches!(last, Item::Newline)
       {
         write!(f, " ")?;
+      } else {
+        write!(f, "{}", color.margin())?;
       }
 
       write!(f, "{}", item.color_display(color))?;
     }
+
+    Ok(())
+  }
+}
+
+impl ColorDisplay for Ast {
+  fn fmt(&self, f: &mut Formatter, color: Color) -> fmt::Result {
+    self.fmt_items(f, color)?;
 
     if !self.items.is_empty() {
       writeln!(f)?;

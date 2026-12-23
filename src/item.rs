@@ -19,11 +19,13 @@ pub(crate) enum Item {
   },
   Module {
     absolute: Option<Utf8PathBuf>,
+    ast: Option<Ast>,
     attributes: AttributeSet,
     doc: Option<String>,
     name: Name,
     optional: bool,
     relative: Option<StringLiteral>,
+    trailing_comment: Option<String>,
   },
   Newline,
   Recipe(UnresolvedRecipe),
@@ -84,6 +86,8 @@ impl ColorDisplay for Item {
       } else {
         writeln!(f, "# {doc}")?;
       }
+
+      write!(f, "{}", color.margin())?;
     }
 
     if let Some(attributes) = self.attributes() {
@@ -95,6 +99,8 @@ impl ColorDisplay for Item {
         }
 
         writeln!(f)?;
+
+        write!(f, "{}", color.margin())?;
       }
     }
 
@@ -131,9 +137,11 @@ impl ColorDisplay for Item {
         write!(f, " {relative}")
       }
       Self::Module {
+        ast,
         name,
         optional,
         relative,
+        trailing_comment,
         ..
       } => {
         write!(f, "mod")?;
@@ -146,6 +154,19 @@ impl ColorDisplay for Item {
 
         if let Some(path) = relative {
           write!(f, " {path}")?;
+        }
+
+        if let Some(ast) = ast {
+          write!(f, "::")?;
+
+          if let Some(trailing_comment) = trailing_comment {
+            write!(f, " {trailing_comment}")?;
+          }
+
+          if !ast.items.is_empty() {
+            writeln!(f)?;
+            ast.fmt_items(f, color.indent())?;
+          }
         }
 
         Ok(())
