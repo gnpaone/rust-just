@@ -24,16 +24,12 @@ use {super::*, TokenKind::*};
 /// token, the set is cleared. If the parser finds a token which is unexpected,
 /// the elements of the set are printed in the resultant error message.
 pub(crate) struct Parser<'a> {
-  dropped_comment: Option<Token>,
+  ast: Ast,
   expected_tokens: BTreeSet<TokenKind>,
-  items: Vec<Item>,
-  list_features: Vec<(ListFeature, Token)>,
   next_token: usize,
   numerator: &'a mut Numerator,
-  origin: &'a Origin,
   recursion_depth: usize,
   tokens: &'a [Token],
-  unstable_features: BTreeSet<UnstableFeature>,
 }
 
 impl<'a> Parser<'a> {
@@ -41,21 +37,17 @@ impl<'a> Parser<'a> {
   pub(crate) fn parse(
     lex: &'a Lex,
     numerator: &'a mut Numerator,
-    origin: &'a Origin,
+    origin: &Origin,
   ) -> CompileResult<Ast> {
     Self {
-      dropped_comment: lex.dropped_comment.clone(),
+      ast: Ast::new(lex.dropped_comment.clone(), origin.clone()),
       expected_tokens: BTreeSet::new(),
-      items: Vec::new(),
-      list_features: Vec::new(),
       next_token: 0,
       numerator,
-      origin,
       recursion_depth: 0,
       tokens: &lex.tokens,
-      unstable_features: BTreeSet::new(),
     }
-    .parse_ast()
+    .parse_justfile()
   }
 
   pub(crate) fn parse_source(
@@ -78,7 +70,7 @@ impl<'a> Parser<'a> {
   }
 
   fn list_feature(&mut self, feature: ListFeature, token: &Token) {
-    self.list_features.push((feature, token.clone()));
+    self.ast.list_features.push((feature, token.clone()));
   }
 
   /// Construct an unexpected token error with the token returned by
@@ -411,7 +403,7 @@ impl<'a> Parser<'a> {
       return None;
     }
 
-    let mut items = self.items.iter().rev();
+    let mut items = self.ast.items.iter().rev();
 
     if !matches!(items.next()?, Item::Newline) {
       return None;
@@ -437,29 +429,31 @@ impl<'a> Parser<'a> {
       return None;
     }
 
-    self.items.pop().unwrap();
-    self.items.pop().unwrap();
+    self.ast.items.pop().unwrap();
+    self.ast.items.pop().unwrap();
 
     Some(doc)
   }
 
-  /// Parse a justfile, consumes self
-  fn parse_ast(mut self) -> CompileResult<Ast> {
-    self.accept(ByteOrderMark)?;
-
-    while !self.accepted(Eof)? {
+  fn parse_items(&mut self, inline: bool) -> CompileResult {
+    let terminator = if inline { Dedent } else { Eof };
+    while !self.accepted(terminator)? {
       let mut attributes = self.parse_attributes()?;
 
       let item = self.parse_item(&mut attributes)?;
-      self.items.push(item);
+      self.ast.items.push(item);
 
-      let unterminated = match self.items.last().unwrap() {
+      let unterminated = match self.ast.items.last().unwrap() {
+        Item::Module { ast: Some(ast), .. } if !ast.items.is_empty() => {
+          self.ast.items.push(Item::Newline);
+          false
+        }
         Item::Newline => false,
         Item::Recipe(recipe) => {
           if recipe.body.is_empty() {
             true
           } else {
-            self.items.push(Item::Newline);
+            self.ast.items.push(Item::Newline);
             false
           }
         }
@@ -474,15 +468,24 @@ impl<'a> Parser<'a> {
 
       if unterminated {
         if let Some(comment) = self.accept_comment()? {
-          self.items.push(Item::Comment(comment));
+          self.ast.items.push(Item::Comment(comment));
         }
 
-        if !self.next_is(Eof) {
+        if !self.next_is(terminator) {
           self.expect(Eol)?;
-          self.items.push(Item::Newline);
+          self.ast.items.push(Item::Newline);
         }
       }
     }
+
+    Ok(())
+  }
+
+  /// Parse a justfile
+  fn parse_justfile(mut self) -> CompileResult<Ast> {
+    self.accept(ByteOrderMark)?;
+
+    self.parse_items(false)?;
 
     if self.next_token != self.tokens.len() {
       return Err(self.internal_error(format!(
@@ -491,20 +494,38 @@ impl<'a> Parser<'a> {
       ))?);
     }
 
-    Ok(Ast {
-      dropped_comment: self.dropped_comment,
-      items: self.items,
-      list_features: self.list_features,
-      module_path: self
-        .origin
-        .namepath
-        .as_ref()
-        .map(Into::into)
-        .unwrap_or_default(),
-      unstable_features: self.unstable_features,
-      warnings: Vec::new(),
-      working_directory: self.origin.working_directory.clone(),
-    })
+    Ok(self.ast)
+  }
+
+  fn parse_module_body(&mut self, name: &Name) -> CompileResult<Ast> {
+    if self.recursion_depth == RECURSION_LIMIT {
+      return Err(self.error(CompileErrorKind::ParsingRecursionDepthExceeded)?);
+    }
+
+    let origin = self
+      .ast
+      .origin
+      .module(name.clone(), self.ast.origin.path.clone());
+
+    let outer = mem::replace(&mut self.ast, Ast::new(None, origin));
+
+    if self
+      .rest()
+      .find(|token| token.kind != Eol)
+      .is_some_and(|token| token.kind == Indent)
+    {
+      while self.accepted(Eol)? {}
+
+      self.presume(Indent)?;
+
+      self.recursion_depth += 1;
+
+      self.parse_items(true)?;
+
+      self.recursion_depth -= 1;
+    }
+
+    Ok(mem::replace(&mut self.ast, outer))
   }
 
   fn parse_item(
@@ -554,7 +575,10 @@ impl<'a> Parser<'a> {
           let glob = self.accepted_keyword(Keyword::Glob)?;
           let relative = self.parse_string_literal()?;
           if glob {
-            self.unstable_features.insert(UnstableFeature::GlobImports);
+            self
+              .ast
+              .unstable_features
+              .insert(UnstableFeature::GlobImports);
             if relative.expand {
               return Err(relative.token.error(CompileErrorKind::GlobShellExpanded));
             }
@@ -567,6 +591,39 @@ impl<'a> Parser<'a> {
             glob,
             optional,
             relative,
+          }
+        }
+        Some(Keyword::Mod) if self.next_are(&[Identifier, Identifier, ColonColon]) => {
+          self.presume_keyword(Keyword::Mod)?;
+
+          let name = self.parse_name()?;
+
+          self.presume(ColonColon)?;
+
+          self
+            .ast
+            .unstable_features
+            .insert(UnstableFeature::InlineModules);
+
+          let attributes = take_attributes();
+
+          attributes.ensure_valid_attributes(ItemKind::Module, &name)?;
+
+          let doc = self.take_doc_comment(&attributes);
+
+          let trailing_comment = self.accept_comment()?;
+
+          let ast = self.parse_module_body(&name)?;
+
+          Item::Module {
+            absolute: None,
+            ast: Some(ast),
+            attributes,
+            doc,
+            name,
+            optional: false,
+            relative: None,
+            trailing_comment,
           }
         }
         Some(Keyword::Mod)
@@ -595,11 +652,13 @@ impl<'a> Parser<'a> {
 
           Item::Module {
             absolute: None,
+            ast: None,
             attributes,
             doc,
             name,
             optional,
             relative,
+            trailing_comment: None,
           }
         }
         Some(Keyword::Set)
@@ -648,6 +707,7 @@ impl<'a> Parser<'a> {
     attributes: AttributeSet,
   ) -> CompileResult<FunctionDefinition> {
     self
+      .ast
       .unstable_features
       .insert(UnstableFeature::UserDefinedFunctions);
 
@@ -698,7 +758,7 @@ impl<'a> Parser<'a> {
       attributes,
       eager,
       export,
-      file_depth: self.origin.file_depth,
+      file_depth: self.ast.origin.file_depth,
       name,
       number: self.numerator.next_binding(),
       prelude: false,
@@ -1462,8 +1522,8 @@ impl<'a> Parser<'a> {
       body,
       dependencies,
       doc,
-      file_depth: self.origin.file_depth,
-      import_offsets: self.origin.import_offsets.clone(),
+      file_depth: self.ast.origin.file_depth,
+      import_offsets: self.ast.origin.import_offsets.clone(),
       module_path: None,
       name,
       number: self.numerator.next_recipe(),
@@ -1641,7 +1701,10 @@ impl<'a> Parser<'a> {
       Keyword::IgnoreComments => Some(Setting::IgnoreComments(self.parse_set_bool()?)),
       Keyword::Lazy => Some(Setting::Lazy(self.parse_set_bool()?)),
       Keyword::Lists => {
-        self.unstable_features.insert(UnstableFeature::ListsSetting);
+        self
+          .ast
+          .unstable_features
+          .insert(UnstableFeature::ListsSetting);
         Some(Setting::Lists(self.parse_set_bool()?))
       }
       Keyword::NoCd => Some(Setting::NoCd(self.parse_set_bool()?)),
@@ -1801,6 +1864,7 @@ impl<'a> Parser<'a> {
 
         if kind == AttributeKind::Cache {
           self
+            .ast
             .unstable_features
             .insert(UnstableFeature::CachedRecipes);
         }
@@ -3220,6 +3284,18 @@ mod tests {
     name: optional_module_with_path,
     text: "mod? foo \"some/file/path.txt\"     \n",
     tree: (justfile (mod ? foo "some/file/path.txt")),
+  }
+
+  test! {
+    name: inline_module,
+    text: "mod foo::\n\n  mod bar::\n    baz:\n  qux:",
+    tree: (justfile (mod foo (justfile (mod bar (justfile (recipe baz))) (recipe qux)))),
+  }
+
+  test! {
+    name: empty_inline_module,
+    text: "mod foo::\n  mod bar::\n  baz:",
+    tree: (justfile (mod foo (justfile (mod bar (justfile)) (recipe baz)))),
   }
 
   test! {
