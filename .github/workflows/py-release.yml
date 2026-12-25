@@ -267,33 +267,28 @@ jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
-    # if: startsWith(github.ref, 'refs/tags/')
     needs: [linux, musllinux, windows, windows-arm, macos, macos-intel, sdist]
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: ${{ vars.USE_TESTPYPI == 'true' && 'testpypi' || 'pypi' }}
     steps:
       - uses: actions/download-artifact@v8
         with:
           path: pypi/dist
           pattern: wheels-*
           merge-multiple: true
-      # - name: Check if version tag
-      #   id: check-tag
-      #   run: |
-      #     if [[ ${{ github.ref }} =~ ^refs/tags/[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      #       echo "is_version=true" >> $GITHUB_ENV
-      #     else
-      #       echo "is_version=false" >> $GITHUB_ENV
-      #     fi
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
+      - name: Publish to TestPyPI
+        if: vars.USE_TESTPYPI == 'true'
+        uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
-          enable-cache: false
+          packages-dir: pypi/dist
+          repository-url: https://test.pypi.org/legacy/
+          print-hash: true
       - name: Publish to PyPI
-        # if: env.is_version == 'true'
-        env:
-          UV_PUBLISH_TOKEN: ${{ vars.USE_TESTPYPI == 'true' && secrets.TESTPYPI_API_TOKEN || secrets.PYPI_API_TOKEN }}
-        run: |
-          if [ "${{ vars.USE_TESTPYPI }}" == "true" ]; then
-            uv publish --publish-url https://test.pypi.org/legacy/ --check-url https://test.pypi.org/simple/ pypi/dist/*
-          else
-            uv publish --check-url https://pypi.org/simple/ pypi/dist/*
-          fi
+        if: vars.USE_TESTPYPI != 'true'
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          packages-dir: pypi/dist
+          print-hash: true
