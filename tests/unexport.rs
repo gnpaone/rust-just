@@ -8,11 +8,11 @@ fn unexport_environment_variable_shell() {
         unexport JUST_TEST_VARIABLE
 
         @recipe:
-            echo ${JUST_TEST_VARIABLE:-unset}
+            echo ${JUST_TEST_VARIABLE:-default}
       ",
     )
     .env("JUST_TEST_VARIABLE", "foo")
-    .stdout("unset\n")
+    .stdout("default\n")
     .success();
 }
 
@@ -25,11 +25,11 @@ fn unexport_environment_variable_shebang() {
 
         recipe:
             #!/usr/bin/env bash
-            echo ${JUST_TEST_VARIABLE:-unset}
+            echo ${JUST_TEST_VARIABLE:-default}
       ",
     )
     .env("JUST_TEST_VARIABLE", "foo")
-    .stdout("unset\n")
+    .stdout("default\n")
     .success();
 }
 
@@ -120,5 +120,44 @@ fn unexport_does_not_conflict_with_assignment_syntax() {
     .justfile("unexport := 'foo'")
     .args(["--evaluate", "unexport"])
     .stdout("foo")
+    .success();
+}
+
+#[test]
+fn unexport_applies_to_parent_exports_in_assignments() {
+  Test::new()
+    .justfile(
+      "
+        export JUST_TEST_VARIABLE := 'foo'
+
+        mod bar
+      ",
+    )
+    .write(
+      "bar.just",
+      "
+        unexport JUST_TEST_VARIABLE
+
+        x := `echo ${JUST_TEST_VARIABLE:-default}`
+      ",
+    )
+    .args(["--evaluate", "bar::x"])
+    .stdout("default")
+    .success();
+}
+
+#[test]
+fn unexport_doesnt_override_parameter_export_in_interpolation() {
+  Test::new()
+    .justfile(
+      "
+        unexport JUST_TEST_VARIABLE
+
+        recipe $JUST_TEST_VARIABLE:
+          @echo {{ `echo ${JUST_TEST_VARIABLE:-default}` }}
+      ",
+    )
+    .args(["recipe", "value"])
+    .stdout("value\n")
     .success();
 }

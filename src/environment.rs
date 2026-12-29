@@ -10,7 +10,6 @@ impl Environment {
   pub(crate) fn new(
     dotenv: &BTreeMap<String, String>,
     scope: &Scope,
-    settings: &Settings,
     unexports: &BTreeSet<String>,
   ) -> Environment {
     let mut environment = Self {
@@ -23,24 +22,24 @@ impl Environment {
         .insert(name.clone(), Some(value.clone()));
     }
 
-    if let Some(parent) = scope.parent() {
-      environment.scope(parent, settings, unexports);
-    }
+    environment.scope(scope, unexports);
 
     environment
   }
 
-  fn scope(&mut self, scope: &Scope, settings: &Settings, unexports: &BTreeSet<String>) {
+  fn scope(&mut self, scope: &Scope, unexports: &BTreeSet<String>) {
     if let Some(parent) = scope.parent() {
-      self.scope(parent, settings, unexports);
+      self.scope(parent, unexports);
     }
 
-    for unexport in unexports {
-      self.variables.insert(unexport.clone(), None);
+    if scope.is_module() {
+      for unexport in unexports {
+        self.variables.insert(unexport.clone(), None);
+      }
     }
 
-    for binding in scope.bindings() {
-      if (binding.export || (settings.export && !binding.prelude)) && !binding.value.is_empty() {
+    for binding in scope.exports() {
+      if !binding.value.is_empty() {
         self
           .variables
           .insert(binding.name.to_string(), Some(binding.value.join()));

@@ -214,7 +214,7 @@ impl<'a> Evaluator<'a> {
       non_const_assignments: HashSet::new(),
       overrides,
       recipe: None,
-      scope: parent.child(),
+      scope: parent.incomplete_child(true),
     };
 
     for assignment in &module.evaluation_order {
@@ -225,6 +225,8 @@ impl<'a> Evaluator<'a> {
         evaluator.evaluate_assignment(assignment)?;
       }
     }
+
+    evaluator.scope.complete();
 
     Ok(evaluator.scope)
   }
@@ -247,7 +249,6 @@ impl<'a> Evaluator<'a> {
         file_depth: 0,
         name: assignment.name.clone(),
         number: assignment.number,
-        prelude: false,
         private: assignment.private,
         value,
       });
@@ -302,7 +303,6 @@ impl<'a> Evaluator<'a> {
         file_depth: 0,
         name,
         number,
-        prelude: false,
         private: false,
         value,
       });
@@ -694,12 +694,7 @@ impl<'a> Evaluator<'a> {
       cmd.args(args);
     }
 
-    let environment = Environment::new(
-      context.dotenv,
-      scope,
-      &context.module.settings,
-      &context.module.unexports,
-    );
+    let environment = Environment::new(context.dotenv, scope, &context.module.unexports);
 
     environment.export(&mut cmd);
 
@@ -825,15 +820,16 @@ impl<'a> Evaluator<'a> {
       evaluator.scope.bind(Binding {
         attributes: AttributeSet::new(),
         eager: false,
-        export: parameter.export,
+        export: parameter.export || context.module.settings.export,
         file_depth: 0,
         name: parameter.name.clone(),
         number: parameter.number,
-        prelude: false,
         private: false,
         value,
       });
     }
+
+    evaluator.scope.complete();
 
     Ok((evaluator.scope, positional, evaluator.env))
   }
@@ -855,7 +851,7 @@ impl<'a> Evaluator<'a> {
       overrides: context.overrides,
       recipe,
       recursion_depth: 0,
-      scope: scope.child(),
+      scope: scope.incomplete_child(false),
     }
   }
 }
