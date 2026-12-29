@@ -3,15 +3,31 @@ use super::*;
 #[derive(Debug)]
 pub(crate) struct Scope<'a> {
   bindings: BTreeMap<Number, Binding>,
+  complete: bool,
+  module: bool,
   parent: Option<&'a Self>,
 }
 
 impl<'a> Scope<'a> {
   pub(crate) fn child(&'a self) -> Self {
     Self {
-      parent: Some(self),
       bindings: BTreeMap::new(),
+      complete: true,
+      module: false,
+      parent: Some(self),
     }
+  }
+
+  pub(crate) fn incomplete_child(&'a self, module: bool) -> Self {
+    Self {
+      complete: false,
+      module,
+      ..self.child()
+    }
+  }
+
+  pub(crate) fn complete(&mut self) {
+    self.complete = true;
   }
 
   pub(crate) fn root() -> Self {
@@ -28,8 +44,10 @@ impl<'a> Scope<'a> {
     });
 
     let mut root = Self {
-      parent: None,
       bindings: BTreeMap::new(),
+      complete: true,
+      module: false,
+      parent: None,
     };
 
     for (i, (key, value)) in constants().iter().enumerate() {
@@ -49,7 +67,6 @@ impl<'a> Scope<'a> {
           },
         },
         number: Numerator::constant(i),
-        prelude: true,
         private: false,
         value: (*value).into(),
       });
@@ -76,6 +93,17 @@ impl<'a> Scope<'a> {
 
   pub(crate) fn bindings(&self) -> impl Iterator<Item = &Binding> {
     self.bindings.values()
+  }
+
+  pub(crate) fn exports(&self) -> impl Iterator<Item = &Binding> {
+    self
+      .bindings
+      .values()
+      .filter(|binding| self.complete && binding.export)
+  }
+
+  pub(crate) fn is_module(&self) -> bool {
+    self.module
   }
 
   pub(crate) fn parent(&self) -> Option<&'a Self> {
